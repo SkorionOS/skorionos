@@ -29,8 +29,11 @@ export SDL_GAMECONTROLLERCONFIG
 # It's been primarily developed for allowing the desktop functionality
 # on the Steam Controller to work while Steam is open on Wayland.
 # Also supports Steam Input as a whole.
-if [[ "$XDG_SESSION_TYPE" == "wayland" && -f "/usr/lib32/libextest.so" ]]; then
-    env LD_PRELOAD=/usr/lib32/libextest.so /usr/lib/steam/steam "$DECK_OPTION" "$DGPU_OPTION" "$@"
+# Let the loader (and Steam Runtime) resolve the literal $LIB per ABI:
+# Arch uses /usr/lib for x86-64 and /usr/lib32 for i686.
+# Require both packages so a partial install cannot inject a wrong-ABI library.
+if [[ "$XDG_SESSION_TYPE" == "wayland" && -f /usr/lib/libextest.so && -f /usr/lib32/libextest.so ]]; then
+    env LD_PRELOAD='/usr/$LIB/libextest.so' /usr/lib/steam/steam "$DECK_OPTION" "$DGPU_OPTION" "$@"
 else
     /usr/lib/steam/steam "$DECK_OPTION" "$DGPU_OPTION" "$@"
 fi
