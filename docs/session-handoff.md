@@ -60,14 +60,18 @@ the final query is not atomically prevented. Quiescent systemd state does not
 prove GPU/DRM readiness or replace correct old-session teardown.
 
 The GNOME overlay handles the earlier SDDM handoff separately. The one-shot
-session selector queues the SDDM restart so it can exit with the old Steam
-session. Before SDDM starts the GNOME one-shot login, its GNOME pre-start hook
-waits for seat0 to empty and checks DRM master ownership in debugfs. Once both
-checks pass, it stops the old Gamescope and graphical-session user units if
-the gamer user's bus is still running. This allows the shared observation
-barrier to proceed even when graphical-session.target would otherwise remain
-active after Gamescope exits. If the pre-start hook times out, it selects the
-Steam session again.
+selector queues the restart so its caller can exit with Steam. SDDM uses a
+shared, read-only probe for graphical sessions on seat0 and DRM ownership:
+a text login does not block the transition, a confirmed DRM master does,
+and unavailable debugfs data is reported as unknown rather than busy. If
+DRM ownership is unknown, GNOME proceeds only after the seat has no known
+or unclassified graphical sessions and still uses the user-session barrier.
+The pre-start hook stops the old Gamescope and graphical-session units if the
+gamer user's bus remains active. On timeout it restores Steam only if the
+original one-shot request is still current. All shipped GNOME config writers
+and the hook share a lock; each selection gets a new token, including repeated
+selections of the same mode. Non-GNOME overlays do not run the new probe or
+pre-start hook and keep their current session configuration write path.
 
 ## Verification
 

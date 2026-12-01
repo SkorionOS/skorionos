@@ -1,0 +1,40 @@
+#!/usr/bin/bash
+# The selector, shared commands on GNOME, and SDDM fallback serialize writes.
+gnome_autologin_config=/etc/sddm.conf.d/zz-skorionos-autologin.conf
+gnome_autologin_lock_path=/run/skorion-gnome-autologin.lock
+
+gnome_autologin_lock() {
+    exec {gnome_autologin_fd}>"$gnome_autologin_lock_path" || return 1
+    flock -w "$1" "$gnome_autologin_fd" || {
+        gnome_autologin_unlock
+        return 1
+    }
+}
+
+gnome_autologin_unlock() {
+    exec {gnome_autologin_fd}>&-
+}
+
+gnome_autologin_oneshot_request() {
+    grep -Eq '^Session=gnome-session-oneshot([.]desktop)?[[:space:]]*$' "$gnome_autologin_config" || return 1
+    local token
+    token=$(sed -n 's/^; SkorionRequest=//p' "$gnome_autologin_config") || return 1
+    printf '%s\n' "${token:-legacy}"
+}
+
+# Call with the lock held. A new token disambiguates repeated same-mode choices.
+gnome_autologin_write() (
+    local pending
+    pending=$(mktemp "${gnome_autologin_config}.XXXXXXXX") || return 1
+    trap 'rm -f -- "$pending"' EXIT
+    chmod 0644 "$pending" || return 1
+    printf '[Autologin]\nSession=%s\n; SkorionRequest=%s\n' "$1" "${pending##*.}" > "$pending" || return 1
+    mv -f -- "$pending" "$gnome_autologin_config"
+)
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    set -eu
+    [[ $# == 1 ]]
+    gnome_autologin_lock 8
+    gnome_autologin_write "$1"
+fi

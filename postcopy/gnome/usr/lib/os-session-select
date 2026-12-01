@@ -92,10 +92,7 @@ fi
 
 echo "Updated user selected session to $session_launcher"
 
-{
-  echo "[Autologin]"
-  echo "Session=$session_launcher"
-} >"$CONF_FILE"
+/usr/lib/skorion-gnome-autologin "$session_launcher"
 
 systemctl reset-failed sddm
 if [[ "$session_launcher" == gnome-session-oneshot ]]; then

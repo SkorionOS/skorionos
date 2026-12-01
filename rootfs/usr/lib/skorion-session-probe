@@ -1,0 +1,48 @@
+# Read-only handoff probes. Return 0 for clear, 1 for busy, 2 for unknown.
+# Paths are explicit so callers can classify different seats and test fixtures.
+skorion_probe_graphical_seat() {
+    local sessions session type unknown=0 limit=$((SECONDS + ${2:-3}))
+    sessions=$(timeout -k 0.2 1 loginctl show-seat "$1" --property=Sessions --value) || return 2
+    local -a ids=()
+    read -r -a ids <<< "$sessions"
+    for session in "${ids[@]}"; do
+        (( SECONDS < limit )) || return 2
+        if ! type=$(timeout -k 0.2 1 loginctl show-session "$session" --property=Type --value); then
+            unknown=1
+            continue
+        fi
+        case "$type" in
+            x11|wayland|mir) return 1 ;;
+            tty|web) ;;
+            *) unknown=1 ;;
+        esac
+    done
+    if (( unknown )); then return 2; fi
+    return 0
+}
+
+skorion_probe_drm_master() {
+    local card index result observed=0 unknown=0 limit=$((SECONDS + ${3:-3}))
+    for card in "$1"/card[0-9]*; do
+        index=${card##*/card}
+        [[ -c "$card" && "$index" =~ ^[0-9]+$ ]] || continue
+        (( SECONDS < limit )) || return 2
+        observed=1
+        result=$(timeout -k 0.2 1 awk '
+            NR == 1 && $4 == "master" { valid = 1 }
+            NR > 1 && $4 == "y" { busy = 1 }
+            NR > 1 && $4 != "y" && $4 != "n" { invalid = 1 }
+            END {
+                if (valid && busy) print "busy"
+                else if (valid && !invalid) print "clear"
+                else print "unknown"
+            }' "$2/$index/clients" 2>/dev/null) || result=unknown
+        case "$result" in
+            busy) return 1 ;;
+            clear) ;;
+            *) unknown=1 ;;
+        esac
+    done
+    if (( !observed || unknown )); then return 2; fi
+    return 0
+}
