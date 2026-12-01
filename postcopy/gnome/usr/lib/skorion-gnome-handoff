@@ -1,0 +1,53 @@
+#!/usr/bin/bash
+set -eu
+
+config=/etc/sddm.conf.d/zz-skorionos-autologin.conf
+desktop_selected() {
+    grep -Eq '^Session=gnome-session-oneshot([.]desktop)?[[:space:]]*$' "$config" 2>/dev/null
+}
+desktop_selected || exit 0
+
+graphics_released() {
+    local sessions card clients
+    sessions=$(timeout 1 loginctl show-seat seat0 --property=Sessions --value) || return 1
+    [[ -z "$sessions" ]] || return 1
+
+    for card in /dev/dri/card[0-9]*; do
+        [[ -c "$card" ]] || continue
+        clients=/sys/kernel/debug/dri/${card##*/card}/clients
+        awk 'NR > 1 && $4 == "y" { busy = 1 } END { exit (NR == 0 || busy) }' "$clients" 2>/dev/null || return 1
+    done
+}
+
+stop_old_user_graphics() {
+    local runtime
+    runtime="/run/user/$(id -u gamer)"
+    [[ -S "$runtime/bus" ]] || return 0
+    timeout 5 setpriv --reuid=gamer --regid=gamer --init-groups -- env \
+        "XDG_RUNTIME_DIR=$runtime" "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" \
+        systemctl --user --no-ask-password stop graphical-session.target gamescope-session-plus@steam.service
+}
+
+echo 'GNOME handoff: waiting for the old seat session and DRM master to release'
+deadline=$((SECONDS + 12))
+while (( SECONDS < deadline )); do
+    desktop_selected || exit 0
+    if graphics_released; then
+        echo 'GNOME handoff: old seat session and DRM master released'
+        if stop_old_user_graphics; then
+            echo 'GNOME handoff: old user graphical session stopped'
+            exit 0
+        fi
+        echo 'GNOME handoff: waiting for old user graphical services to stop' >&2
+    fi
+    sleep 0.2
+done
+
+if desktop_selected; then
+    echo 'GNOME handoff: timed out waiting for graphics, restoring Steam' >&2
+    pending=$(mktemp "${config}.XXXXXX")
+    trap 'rm -f -- "$pending"' EXIT
+    chmod 0644 "$pending"
+    printf '[Autologin]\nSession=gamescope-session-steam\n' > "$pending"
+    mv -f -- "$pending" "$config"
+fi

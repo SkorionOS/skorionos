@@ -59,12 +59,23 @@ which does not take that lock. A simultaneous new request or activation after
 the final query is not atomically prevented. Quiescent systemd state does not
 prove GPU/DRM readiness or replace correct old-session teardown.
 
+The GNOME overlay handles the earlier SDDM handoff separately. The one-shot
+session selector queues the SDDM restart so it can exit with the old Steam
+session. Before SDDM starts the GNOME one-shot login, its GNOME pre-start hook
+waits for seat0 to empty and checks DRM master ownership in debugfs. Once both
+checks pass, it stops the old Gamescope and graphical-session user units if
+the gamer user's bus is still running. This allows the shared observation
+barrier to proceed even when graphical-session.target would otherwise remain
+active after Gamescope exits. If the pre-start hook times out, it selects the
+Steam session again.
+
 ## Verification
 
 Run from the repository root:
 
     bash -n rootfs/usr/lib/skorion-session-handoff
     python3 -m unittest discover -s tests -p 'test_session_handoff.py' -v
+    python3 -m unittest discover -s tests -p 'test_gnome_sddm_handoff.py' -v
 
 Tests use sandbox copies with mock systemctl, desktop commands and restoration;
 GNU timeout, flock, files and concurrency are real. Packaging tests inspect the

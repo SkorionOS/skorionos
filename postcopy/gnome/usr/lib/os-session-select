@@ -98,5 +98,11 @@ echo "Updated user selected session to $session_launcher"
 } >"$CONF_FILE"
 
 systemctl reset-failed sddm
-setsid sh -c 'exec systemctl restart sddm <> /dev/tty2 >&0 2>&1'
-echo "Restarted SDDM"
+if [[ "$session_launcher" == gnome-session-oneshot ]]; then
+  # Let the caller exit the Steam session while SDDM restarts.
+  systemctl --no-block restart sddm
+  echo "Queued SDDM restart"
+else
+  setsid sh -c 'exec systemctl restart sddm <> /dev/tty2 >&0 2>&1'
+  echo "Restarted SDDM"
+fi
