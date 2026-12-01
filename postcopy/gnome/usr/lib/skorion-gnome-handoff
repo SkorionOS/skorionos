@@ -1,0 +1,63 @@
+#!/usr/bin/bash
+set -eu
+
+source /usr/lib/skorion-session-probe
+source /usr/lib/skorion-gnome-autologin
+
+gnome_autologin_oneshot_request >/dev/null 2>&1 || exit 0
+if ! gnome_autologin_lock 1; then
+    echo 'GNOME handoff: unable to lock the session selection; leaving it unchanged' >&2
+    exit 0
+fi
+request=$(gnome_autologin_oneshot_request 2>/dev/null) || exit 0
+gnome_autologin_unlock
+
+stop_old_user_graphics() {
+    local runtime
+    runtime="/run/user/$(id -u gamer)"
+    [[ -S "$runtime/bus" ]] || return 0
+    timeout -k 0.2 5 setpriv --reuid=gamer --regid=gamer --init-groups -- env \
+        "XDG_RUNTIME_DIR=$runtime" "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" \
+        systemctl --user --no-ask-password stop graphical-session.target gamescope-session-plus@steam.service
+}
+
+echo 'GNOME handoff: waiting for the old graphical session and DRM master to release'
+deadline=$((SECONDS + 12))
+while (( SECONDS < deadline )); do
+    [[ $(gnome_autologin_oneshot_request 2>/dev/null) == "$request" ]] || exit 0
+    seat=0
+    skorion_probe_graphical_seat seat0 "$((deadline - SECONDS))" || seat=$?
+    if (( seat == 0 && SECONDS < deadline )); then
+        drm=0
+        skorion_probe_drm_master /dev/dri /sys/kernel/debug/dri "$((deadline - SECONDS))" || drm=$?
+        if (( drm != 1 && SECONDS < deadline )); then
+            # Revalidate before stopping units, not just before timeout fallback.
+            if ! gnome_autologin_lock 1; then
+                sleep 0.2
+                continue
+            fi
+            [[ $(gnome_autologin_oneshot_request 2>/dev/null) == "$request" ]] || exit 0
+            if (( drm == 2 )); then
+                echo 'GNOME handoff: DRM ownership unavailable; continuing with the user-session barrier' >&2
+            else
+                echo 'GNOME handoff: old seat session and DRM master released'
+            fi
+            if stop_old_user_graphics; then
+                echo 'GNOME handoff: old user graphical session stopped'
+                exit 0
+            fi
+            gnome_autologin_unlock
+            echo 'GNOME handoff: waiting for old user graphical services to stop' >&2
+        fi
+    fi
+    sleep 0.2
+done
+
+if ! gnome_autologin_lock 1; then
+    echo 'GNOME handoff: unable to lock the session selection; skipping fallback' >&2
+    exit 0
+fi
+if [[ $(gnome_autologin_oneshot_request 2>/dev/null) == "$request" ]]; then
+    echo 'GNOME handoff: timed out waiting for graphics, restoring Steam' >&2
+    gnome_autologin_write gamescope-session-steam
+fi

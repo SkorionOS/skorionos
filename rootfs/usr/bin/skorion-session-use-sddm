@@ -14,10 +14,14 @@ session_launcher="$1"
 
 echo "Updated user selected session to $session_launcher"
 
-{
-  echo "[Autologin]"
-  echo "Session=$session_launcher"
-} >"$CONF_FILE"
+if [[ -x /usr/lib/skorion-gnome-autologin ]]; then
+    /usr/lib/skorion-gnome-autologin "$session_launcher"
+else
+    {
+      echo "[Autologin]"
+      echo "Session=$session_launcher"
+    } >"$CONF_FILE"
+fi
 
 # Enable and restart SDDM
 systemctl enable sddm
