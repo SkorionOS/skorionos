@@ -131,7 +131,6 @@ log_debug "vt=$vt user=$user rotate='${rotate:-auto}' source=$rotate_source hwac
 
 kmscon_args=(
     --vt "$vt"
-    --seats seat0
     --no-switchvt
     --login
 )
