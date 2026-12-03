@@ -1,11 +1,11 @@
 #! /bin/bash
 
-export VERSION="56-7"
+export VERSION="56-8"
 export SYSTEM_DESC="SkorionOS"
 export SYSTEM_NAME="skorionos"
 export USERNAME="gamer"
 export SIZE="40000MB"
-export ARCHIVE_DATE="2026/11/15"
+export ARCHIVE_DATE="2026/11/30"
 export WEBSITE="https://github.com/SkorionOS/skorionos"
 export DOCUMENTATION_URL="https://github.com/SkorionOS/skorionos"
 export BUG_REPORT_URL="https://github.com/SkorionOS/skorionos/issues"
