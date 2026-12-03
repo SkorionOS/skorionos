@@ -119,53 +119,46 @@ function download_decky_plugin() {
 }
 
 function download_decky_loader() {
-	local git_api_url="https://api.github.com/repos/SteamDeckHomebrew/decky-loader/releases/latest"
-	local decky_path=$1
-	local decky_file=$2
-	local decky_version_file=$3
-	local decky_service_file=$4
+    local decky_path=$1
+    local slot version digest
+    local upstream=https://github.com/SteamDeckHomebrew/decky-loader
 
-	# decky
-	homebrew_folder="/home/${USERNAME}/homebrew"
+    for slot in webpack esm; do
+        case "$slot" in
+            webpack)
+                version=v3.3.1
+                digest=7bb73b0502c49e7194f34f9ce4ddb6777764e9277d7a5e54665f66460d50c315
+                ;;
+            esm)
+                version=v4.0.0-pre1
+                digest=d4273f946d813bb587ce74c8825efa9dc545ae289ffbe5d8fa608383fa4e83e1
+                ;;
+        esac
+        local target="$decky_path/$slot"
+        mkdir -p "$target" || return 1
+        if ! curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 \
+            --max-time 180 "$upstream/releases/download/$version/PluginLoader" \
+            --output "$target/PluginLoader.tmp" ||
+            ! printf '%s  %s\n' "$digest" "$target/PluginLoader.tmp" | sha256sum --check; then
+            rm -f "$target/PluginLoader.tmp"
+            return 1
+        fi
+        mv "$target/PluginLoader.tmp" "$target/PluginLoader" || return 1
+        printf '%s\n' "$version" > "$target/.loader.version" || return 1
+        printf '%s\n' "$digest" > "$target/.loader.sha256" || return 1
+    done
 
-	mkdir -p $decky_path
+    # Images may still carry the older addon. Its single-slot install gets Stable.
+    ln -f "$decky_path/webpack/PluginLoader" "$decky_path/PluginLoader" || return 1
+    ln -f "$decky_path/webpack/.loader.version" "$decky_path/.loader.version" || return 1
 
-	local max_retries=5
-	local retry_count=0
-	local base_delay=2
-	local decky_release=""
-
-	while [ $retry_count -lt $max_retries ] && [ -z "$decky_release" ]; do
-		if [ $retry_count -gt 0 ]; then
-			# 计算指数退避延迟时间，增加随机抖动
-			local delay=$((base_delay * 2 ** (retry_count - 1) + RANDOM % 2))
-			echo "Retry $retry_count/$max_retries for decky loader releases API after waiting ${delay}s..."
-			sleep $delay
-		fi
-
-		decky_release=$(curl -s 'https://api.github.com/repos/SteamDeckHomebrew/decky-loader/releases' | jq -r "first(.[])")
-
-		if [ -z "$decky_release" ]; then
-			echo "Failed to get decky release, retry attempt $retry_count/$max_retries"
-			retry_count=$((retry_count + 1))
-		fi
-	done
-
-	if [ -z "$decky_release" ]; then
-		echo "Failed to get decky release after $max_retries attempts"
-		return 1
-	fi
-
-	# 提取版本和下载URL
-	decky_version=$(jq -r '.tag_name' <<<${decky_release})
-	decky_download_url=$(jq -r '.assets[].browser_download_url | select(endswith("PluginLoader"))' <<<${decky_release})
-
-	# 下载文件
-	curl -L $decky_download_url --output $decky_file
-	echo $decky_version >$decky_version_file
-
-	curl -sL https://raw.githubusercontent.com/SteamDeckHomebrew/decky-loader/main/dist/plugin_loader-release.service -o $decky_service_file
-    sed -i -e "s|\${HOMEBREW_FOLDER}|${homebrew_folder}|" $decky_service_file
+    local service="$decky_path/plugin_loader.service"
+    curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 \
+        --max-time 60 https://raw.githubusercontent.com/SteamDeckHomebrew/decky-loader/v3.3.1/dist/plugin_loader-release.service \
+        -o "$service" || return 1
+    grep -Fq 'ExecStart=${HOMEBREW_FOLDER}/services/PluginLoader' "$service" || return 1
+    sed -i -e "s|[$]{HOMEBREW_FOLDER}|/home/${USERNAME}/homebrew|g" \
+        -e "/^\[Unit\]$/a ConditionFileIsExecutable=/home/${USERNAME}/homebrew/services/PluginLoader" "$service"
 }
 
 all_download() {
@@ -178,9 +171,6 @@ all_download() {
 	pre_path=$pre_download_dir/$pre_file_base
 
 	decky_path=$pre_path/decky
-	decky_file=$decky_path/PluginLoader
-	decky_version_file=$decky_path/.loader.version
-    decky_service_file=$decky_path/plugin_loader.service
 
 	decky_plugin_path=$pre_path/decky-plugins
 	css_path=$pre_path/css
@@ -193,7 +183,7 @@ all_download() {
 
 	# pre download decky
 	mkdir -p $decky_path
-	download_decky_loader $decky_path $decky_file $decky_version_file $decky_service_file
+	download_decky_loader "$decky_path" || return 1
 
 	# pre download decky plugins
 	mkdir -p $decky_plugin_path
