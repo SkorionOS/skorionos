@@ -15,6 +15,71 @@ RESTORE_SESSION=(/usr/lib/os-session-select) # No arguments restores the session
 # Shared by every desktop overlay; missing helpers must fail closed.
 source /usr/lib/skorion-session-handoff || die "Cannot load session handoff helper"
 
+# Only a GNOME request with an SDDM generation token is eligible for retry.
+AUTOLOGIN_REQUEST_FILE=/etc/sddm.conf.d/zz-skorionos-autologin.conf
+RETRY_FILE="$config_dir/skorionos-gnome-retry"
+retry_window=45
+
+function current_gnome_request()
+{
+  awk '
+    /^Session=gnome-session-oneshot([.]desktop)?[[:space:]]*$/ { desktop = 1 }
+    /^; SkorionRequest=[A-Za-z0-9]+$/ { split($0, field, "="); token = field[2] }
+    END { if (!desktop || !length(token)) exit 1; print token }
+  ' "$AUTOLOGIN_REQUEST_FILE" 2>/dev/null
+}
+
+function read_retry_attempt()
+{
+  local extra
+  read -r retry_request retry_boot retry_deadline extra < "$RETRY_FILE" &&
+    [[ -z "$extra" && "$retry_request" =~ ^[A-Za-z0-9]+$ &&
+       "$retry_deadline" =~ ^[1-9][0-9]{0,11}$ &&
+       "$retry_boot" == "$(cat /proc/sys/kernel/random/boot_id)" ]]
+}
+
+function arm_retry()
+(
+  local request=$1 now boot pending
+  [[ -n "$request" && "$(current_gnome_request)" == "$request" ]] || return 1
+  now=$(handoff_time) || return 1
+  boot=$(cat /proc/sys/kernel/random/boot_id) || return 1
+  pending=$(mktemp -- "$RETRY_FILE.XXXXXXXX") || return 1
+  trap 'rm -f -- "$pending"' EXIT
+  printf '%s %s %s\n' "$request" "$boot" "$((now + retry_window))" > "$pending" &&
+    mv -f -- "$pending" "$RETRY_FILE"
+)
+
+case "${1:-}" in
+  --shell-ready)
+    # org.gnome.Shell@user is Type=notify; ExecStartPost runs after READY=1.
+    if [[ -f "$RETRY_FILE" ]] && read_retry_attempt &&
+       [[ "$(current_gnome_request)" == "$retry_request" ]]; then
+      rm -f -- "$RETRY_FILE"
+    fi
+    exit 0
+    ;;
+  --shell-ended)
+    if [[ -f "$RETRY_FILE" ]] && read_retry_attempt &&
+       [[ "$(current_gnome_request)" == "$retry_request" ]]; then
+      printf >&2 'GNOME startup ended before ready: service=%s exit=%s/%s\n'         "${SERVICE_RESULT:-unknown}" "${EXIT_CODE:-unknown}" "${EXIT_STATUS:-unknown}"
+      # Best effort: never open a primary DRM node to see who owns it.
+      # Debugfs can be root-only; no ownership is inferred if unreadable.
+      for node in /sys/class/drm/card[0-9]*; do
+        card=${node##*/}
+        [[ "$card" =~ ^card([0-9]+)$ ]] || continue
+        clients="/sys/kernel/debug/dri/${BASH_REMATCH[1]}/clients"
+        if [[ -r "$clients" ]]; then
+          awk -v card="$card" 'NR == 1 || $4 == "y" { print "GNOME DRM " card ": " $0 }' "$clients" >&2 || true
+        else
+          printf >&2 'GNOME DRM %s: owner snapshot unavailable\n' "$card"
+        fi
+      done
+    fi
+    exit 0
+    ;;
+esac
+
 # Find or check config return session
 function check_return()
 {
@@ -70,13 +135,39 @@ function check_sentinel()
 }
 
 if check_sentinel >/dev/null; then
-  # Consume this attempt before waiting; a timeout leaves the return file for
-  # SDDM's next Relogin instead of repeatedly attempting the desktop. Do not
-  # remove a newer marker at the end of the wait.
+  # Consume only the original user marker before waiting; after the barrier,
+  # carry a separate, one-use retry until GNOME Shell reports ready.
+  request=$(current_gnome_request) || request=""
   rm -- "$config_dir/$SENTINEL_FILE" || die "Cannot consume desktop sentinel; refusing desktop startup"
   echo >&2 "$0: Sentinel consumed"
-  launch_desktop "${CHAINED_SESSION[@]}"
+  rm -f -- "$RETRY_FILE" || die "Cannot clear stale GNOME retry"
+  wait_session_handoff
+  if [[ -n "$request" ]]; then
+    [[ "$(current_gnome_request)" == "$request" ]] || die "GNOME request superseded during handoff"
+    arm_retry "$request" || echo >&2 "$0: Unable to record optional GNOME retry"
+  fi
+  exec {SESSION_LOCK}>&-
+  exec "${CHAINED_SESSION[@]}"
 else
+  if [[ -f "$RETRY_FILE" ]]; then
+    if read_retry_attempt; then
+      # Consume before retrying; neither timeout nor a second crash can loop.
+      rm -f -- "$RETRY_FILE" || die "Cannot consume GNOME retry"
+      [[ "$(current_gnome_request)" == "$retry_request" ]] ||
+        die "GNOME retry belongs to a superseded request"
+      now=$(handoff_time) || die "Cannot read monotonic clock"
+      if (( now < retry_deadline )); then
+        echo >&2 "$0: Retrying GNOME startup once"
+        wait_session_handoff
+        [[ "$(current_gnome_request)" == "$retry_request" ]] ||
+          die "GNOME retry superseded during handoff"
+        exec {SESSION_LOCK}>&-
+        exec "${CHAINED_SESSION[@]}"
+      fi
+    else
+      rm -f -- "$RETRY_FILE" || die "Cannot clear invalid GNOME retry"
+    fi
+  fi
   if CONFIGURED_RETURN_SESSION=$(check_return); then
     if (exec {SESSION_LOCK}>&-; /usr/lib/os-session-select "$CONFIGURED_RETURN_SESSION"); then
       echo "Session restored successfully"

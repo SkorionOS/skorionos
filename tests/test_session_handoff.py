@@ -187,6 +187,8 @@ class SessionHandoffTestCase(unittest.TestCase):
             source = source.replace("/usr/bin/" + binary, str(self.bin / binary))
         source = source.replace("/usr/lib/os-session-select", str(self.bin / "os-session-select"))
         source = source.replace("/etc/default/sk-chos-desktop-session", str(self.root / "desktop-session.conf"))
+        source = source.replace("/etc/sddm.conf.d/zz-skorionos-autologin.conf",
+                                str(self.root / "gnome-autologin.conf"))
         destination.write_text(source)
 
     def use_config(self, path, relative=False):
@@ -230,6 +232,53 @@ class SessionHandoffTestCase(unittest.TestCase):
         self.assertEqual(self.events("launch"), [])
         self.assertEqual(self.events("switch"), [])
         self.assertEqual(self.events("schedule"), [])
+
+
+class GnomeRetryTests(SessionHandoffTestCase):
+    def set_request(self, token):
+        (self.root / "gnome-autologin.conf").write_text(
+            f"[Autologin]\nSession=gnome-session-oneshot\n; SkorionRequest={token}\n")
+
+    def test_early_failure_retries_once_then_returns_to_steam(self):
+        self.set_request("FirstRequest")
+        self.plan["launch_status"] = 1
+        self.assertEqual(self.run_session().returncode, 1)
+        self.assertTrue((self.config / "skorionos-gnome-retry").is_file())
+        self.assertEqual(self.run_session().returncode, 1)
+        self.assertFalse((self.config / "skorionos-gnome-retry").exists())
+        self.assertEqual(self.run_session().returncode, 0)
+        self.assertEqual(len(self.events("launch")), 2)
+        self.assertEqual(len(self.events("restore")), 1)
+
+    def test_notify_ready_clears_retry_and_normal_logout_returns(self):
+        self.set_request("FirstRequest")
+        self.assert_launched(self.run_session())
+        result = subprocess.run(["bash", str(self.script), "--shell-ready"], env=self.env,
+                                capture_output=True, text=True, timeout=4)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.config / "skorionos-gnome-retry").exists())
+        self.assertEqual(self.run_session().returncode, 0)
+        self.assertEqual(len(self.events("launch")), 1)
+        self.assertEqual(len(self.events("restore")), 1)
+
+    def test_retry_does_not_restore_or_launch_over_new_request(self):
+        self.set_request("FirstRequest")
+        self.plan["launch_status"] = 1
+        self.assertEqual(self.run_session().returncode, 1)
+        self.set_request("NewRequest")
+        self.assertNotEqual(self.run_session().returncode, 0)
+        self.assertEqual(len(self.events("launch")), 1)
+        self.assertEqual(self.events("restore"), [])
+
+    def test_expired_attempt_falls_back_without_retry(self):
+        self.set_request("FirstRequest")
+        self.assert_launched(self.run_session())
+        marker = self.config / "skorionos-gnome-retry"
+        token, boot, _ = marker.read_text().split()
+        marker.write_text(f"{token} {boot} 1\n")
+        self.assertEqual(self.run_session().returncode, 0)
+        self.assertEqual(len(self.events("launch")), 1)
+        self.assertEqual(len(self.events("restore")), 1)
 
 
 class GnomeSessionCoreTests(SessionHandoffTestCase):
