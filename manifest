@@ -107,6 +107,7 @@ export PACKAGES="\
 	plymouth \
 	pulsemixer \
 	python \
+	python-yaml \
 	rsync \
 	sddm \
 	smbclient \

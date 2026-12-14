@@ -1,0 +1,25 @@
+[[device]]
+dmi.sys_vendor = "ASUS"
+dmi.board_name = "RC74XA"
+device = "rog_xbox_ally_x"
+variant = "RC74XA"
+friendly_name = "ROG Xbox Ally"
+
+[gpu_performance]
+driver = "amdgpu"
+
+[performance_profile]
+platform_profile_name = "asus-wmi"
+# until custom mode is added
+suggested_default = "performance"
+
+[tdp_limit]
+method = "firmware_attribute"
+
+[tdp_limit.firmware_attribute]
+attribute = "asus-armoury"
+# until custom mode is added
+performance_profile = "performance"
+
+[battery_charge_limit]
+method = "acpi_sb"

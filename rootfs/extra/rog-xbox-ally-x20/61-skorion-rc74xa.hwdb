@@ -1,0 +1,3 @@
+# ASUS ROG Xbox Ally X (RC74XA)
+dmi:*:svnASUS:*:rnRC74XA:*
+ USE_INPUTPLUMBER=1
