@@ -205,6 +205,10 @@ sub_postinstallhook
 source /postinstall
 postinstall_download
 
+# Apply device fallbacks after the packages and bundled Decky plugins are in place.
+python /extra/rog-xbox-ally-x20/install.py /
+systemd-hwdb --usr update
+
 # record installed packages & versions
 pacman -Q > /package-list
 
