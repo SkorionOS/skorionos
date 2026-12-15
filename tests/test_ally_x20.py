@@ -70,6 +70,25 @@ class AllyX20Tests(unittest.TestCase):
             self.assertIn(f"name='{channel} Switch' on", ucm)
             self.assertIn(f"name='{channel} Switch' off", ucm)
 
+    def test_fallback_uses_x20_imu_orientation(self):
+        profile = yaml.safe_load(self.ally.read_text())
+        profile['source_devices'] = [
+            {'group': 'gamepad', 'hidraw': {'vendor_id': 0x0b05, 'product_id': 0x1b4c, 'interface_num': 2}},
+            {'group': 'imu', 'iio': {'name': 'bmi323-imu'}, 'config': {'imu': {'mount_matrix': {
+                'x': [1, 0, 0], 'y': [0, 0, 1], 'z': [0, 1, 0],
+            }}}},
+        ]
+        self.ally.write_text(yaml.safe_dump(profile))
+        self.install()
+        pad = self.root / 'etc/inputplumber/devices.d/50-rog_xbox_ally_rc74xa.yaml'
+        fallback = yaml.safe_load(pad.read_text())
+        self.assertEqual(yaml.safe_load(self.ally.read_text()), profile)
+        self.assertEqual(fallback['capability_map_id'], 'aly2')
+        self.assertEqual(fallback['source_devices'][0], profile['source_devices'][0])
+        self.assertEqual(fallback['source_devices'][1]['config']['imu']['mount_matrix'], {
+            'x': [-1, 0, 0], 'y': [0, -1, 0], 'z': [0, 0, 1],
+        })
+
     def test_setup_and_huesync_agree(self):
         self.setup.write_text(self.setup.read_text() + '\n# Other setup steps for RC74XA\n')
         self.install()

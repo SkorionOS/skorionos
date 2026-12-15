@@ -30,12 +30,16 @@ def has_x20(directory, pattern, parse, section, key):
     return False
 
 
-# Use the package's Xbox Ally sources, capability map and targets until it
-# ships its own X20 profile, including the device-specific IMU orientation.
+# Keep the package's Xbox Ally sources, capability map and targets until it ships an X20 profile.
 devices = ROOT / 'usr/share/inputplumber/devices'
 if not has_x20(devices, '*.yaml', yaml.safe_load, 'matches', 'dmi_data'):
     profile = yaml.safe_load((devices / '50-rog_xbox_ally.yaml').read_text())
     profile['matches'] = [{'dmi_data': DMI}]
+    # The RC73 matrix swaps Y and Z. Use the measured X20 orientation (ShadowBlip/InputPlumber@043210ca).
+    for source in profile['source_devices']:
+        if source.get('iio', {}).get('name') == 'bmi323-imu':
+            imu = source.setdefault('config', {}).setdefault('imu', {})
+            imu['mount_matrix'] = {'x': [-1, 0, 0], 'y': [0, -1, 0], 'z': [0, 0, 1]}
     overrides = ROOT / 'etc/inputplumber/devices.d'
     overrides.mkdir(parents=True, exist_ok=True)
     (overrides / '50-rog_xbox_ally_rc74xa.yaml').write_text(yaml.safe_dump(profile, sort_keys=False))
