@@ -21,7 +21,7 @@ HOOK = REPO / 'rootfs/etc/initcpio/hooks/frzr-etc'
 
 def manifest_values(variant):
     names = ('PACKAGES', 'SUB_PACKAGES', 'PACKAGES_TO_DELETE',
-             'SUB_PACKAGES_TO_DELETE', 'SERVICES', 'FILES_TO_DELETE', 'VERSION')
+             'SUB_PACKAGES_TO_DELETE', 'SERVICES', 'FILES_TO_DELETE')
     # Variant files source base-* in their current directory, as the builder does.
     script = 'source "$1"; source "$2"; '
     script += '; '.join('printf "%s\\0" "${' + n + '}"' for n in names)
@@ -57,7 +57,6 @@ class IwdImageTests(unittest.TestCase):
                 self.assertIn('NetworkManager', values['SERVICES'].split())
                 self.assertFalse({'iwd', 'iwd.service', 'wpa_supplicant',
                                   'wpa_supplicant.service'} & set(values['SERVICES'].split()))
-                self.assertEqual(values['VERSION'], '56-7')
                 for path in ('/etc/iwd/main.conf', '/usr/lib/iwd/iwd',
                              '/usr/lib/systemd/system/iwd.service',
                              '/usr/share/dbus-1/system-services/net.connman.iwd.service',

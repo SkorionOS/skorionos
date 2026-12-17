@@ -20,7 +20,7 @@ function download_file() {
 			sleep $delay
 		fi
 		
-		if curl -L "$url" -o "$file"; then
+		if curl --fail --location --connect-timeout 15 --max-time 180 "$url" -o "$file"; then
 			download_success=true
 			echo "Successfully downloaded $url to $file"
 		else
@@ -102,7 +102,10 @@ function download_decky_plugin() {
 
 	basename=$(basename $download_url)
 	ext=${basename##*.}
-	curl -L $download_url -o "${temp_decky}/${basename}"
+	if ! download_file "$download_url" "${temp_decky}/${basename}"; then
+		rm -rf "$temp_decky"
+		return 1
+	fi
 
 	if [[ "$ext" == "gz" && "$basename" =~ \.tar\.gz ]]; then
 		tar -xzvf "${temp_decky}/${basename}" -C $decky_plugin_path
@@ -203,8 +206,9 @@ all_download() {
 	# ToMoon
 	# download_decky_plugin "YukiCoco/ToMoon" $decky_plugin_path "tomoon.*\.zip"
 
-	# chenx-dust/DeckyClash
-	download_decky_plugin "chenx-dust/DeckyClash" $decky_plugin_path "DeckyClash-full.zip"
+	# Leave existing DeckyClash installations untouched. The full AMD64
+	# bundle includes override.yaml, which first-setup would overwrite.
+	# Resume bundling once user override files survive plugin upgrades.
 
 	# GPD-WinControl
 	download_decky_plugin "honjow/GPD-WinControl" $decky_plugin_path
