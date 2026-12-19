@@ -133,8 +133,8 @@ function download_decky_loader() {
                 digest=7bb73b0502c49e7194f34f9ce4ddb6777764e9277d7a5e54665f66460d50c315
                 ;;
             esm)
-                version=v4.0.0-pre1
-                digest=d4273f946d813bb587ce74c8825efa9dc545ae289ffbe5d8fa608383fa4e83e1
+                version=v4.0.0
+                digest=e8f10df8b2f7e213c70edf64567575bcffffe361518b03b5b023f1e9688560b5
                 ;;
         esac
         local target="$decky_path/$slot"
